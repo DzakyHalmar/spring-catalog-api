@@ -1,6 +1,7 @@
 package com.budiluhur.spring.catalog.api.service;
 
 import com.budiluhur.spring.catalog.api.dto.ProductCreateRequest;
+import com.budiluhur.spring.catalog.api.dto.ProductUpdateRequest;
 import com.budiluhur.spring.catalog.api.exception.ResourceNotFoundException;
 import com.budiluhur.spring.catalog.api.model.Product;
 import com.budiluhur.spring.catalog.api.repository.ProductRepository;
@@ -32,5 +33,17 @@ public class ProductService {
         product.setName(request.getName());
         product.setPrice(request.getPrice());
         return productRepository.save(product);
+    }
+
+    public Product updateProduct(String id, ProductUpdateRequest request) {
+        Product product = getProductById(id);
+        product.setName(request.getName());
+        product.setPrice(request.getPrice());
+        return productRepository.save(product);
+    }
+
+    public void deleteProduct(String id) {
+        Product product = getProductById(id);
+        productRepository.delete(product);
     }
 }

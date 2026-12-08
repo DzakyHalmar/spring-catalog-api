@@ -1,3 +1,4 @@
+
 const API_URL = 'http://localhost:8081/api/products';
 
 const productForm = document.getElementById('productForm');
@@ -18,6 +19,49 @@ const refreshButton = document.getElementById('refreshButton');
 let products = [];
 let editingId = null;
 
+// Helper request API dengan Bearer Token
+async function requestApi(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    const token = localStorage.getItem('jwtToken');
+
+    if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const response = await fetch(url, { ...options, headers });
+
+    if (response.status === 401) {
+        localStorage.removeItem('jwtToken');
+        window.location.replace('login.html');
+        throw new Error('Sesi login tidak valid atau sudah berakhir.');
+    }
+
+    if (response.ok) {
+        return response.status === 204 ? null : response.json();
+    }
+
+    let message = `Permintaan gagal (HTTP ${response.status}).`;
+
+    try {
+        const body = await response.json();
+
+        if (typeof body.error === 'string') {
+            message = body.error;
+        } else {
+            const validationMessages = Object.values(body)
+                .filter(value => typeof value === 'string');
+
+            if (validationMessages.length > 0) {
+                message = validationMessages.join(' ');
+            }
+        }
+    } catch {
+        // Respons non-JSON tetap menggunakan pesan status HTTP.
+    }
+
+    throw new Error(message);
+}
+
 function showNotice(element, message, type) {
     element.textContent = message;
     element.className = `notice notice-${type}`;
@@ -27,27 +71,6 @@ function showNotice(element, message, type) {
 function clearNotice(element) {
     element.hidden = true;
     element.textContent = '';
-}
-
-async function requestApi(url, options = {}) {
-    const response = await fetch(url, options);
-    if (response.ok) {
-        return response.status === 204 ? null : response.json();
-    }
-
-    let message = `Permintaan gagal (HTTP ${response.status}).`;
-    try {
-        const body = await response.json();
-        if (typeof body.error === 'string') {
-            message = body.error;
-        } else {
-            const validationMessages = Object.values(body).filter(value => typeof value === 'string');
-            if (validationMessages.length > 0) message = validationMessages.join(' ');
-        }
-    } catch {
-        // Keep the HTTP status message when the response has no JSON body.
-    }
-    throw new Error(message);
 }
 
 function createActionButton(label, action, id, style) {
@@ -81,6 +104,7 @@ function renderProducts() {
 
     products.forEach(product => {
         const row = tableBody.insertRow();
+
         row.insertCell().textContent = product.id;
         row.insertCell().textContent = product.name;
 
@@ -91,10 +115,12 @@ function renderProducts() {
         const actionCell = row.insertCell();
         const actions = document.createElement('div');
         actions.className = 'row-actions';
+
         actions.append(
             createActionButton('Edit', 'edit', product.id, 'quiet'),
             createActionButton('Hapus', 'delete', product.id, 'danger')
         );
+
         actionCell.append(actions);
     });
 }
@@ -108,12 +134,20 @@ async function loadProducts() {
     try {
         products = await requestApi(API_URL);
         renderProducts();
+
         connectionStatus.dataset.state = 'online';
         connectionText.textContent = 'API terhubung';
+
     } catch (error) {
         connectionStatus.dataset.state = 'error';
         connectionText.textContent = 'API tidak terhubung';
-        showNotice(listNotice, `Gagal memuat produk: ${error.message}`, 'error');
+
+        showNotice(
+            listNotice,
+            `Gagal memuat produk: ${error.message}`,
+            'error'
+        );
+
     } finally {
         refreshButton.disabled = false;
     }
@@ -122,52 +156,81 @@ async function loadProducts() {
 function resetForm() {
     editingId = null;
     productForm.reset();
+
     productIdInput.readOnly = false;
     formTitle.textContent = 'Tambah produk';
     submitButton.textContent = 'Simpan produk';
     cancelEditButton.hidden = true;
+
     clearNotice(formNotice);
 }
 
 function startEditing(product) {
     editingId = product.id;
+
     productIdInput.value = product.id;
     productIdInput.readOnly = true;
     productNameInput.value = product.name;
     productPriceInput.value = product.price;
+
     formTitle.textContent = 'Edit produk';
     submitButton.textContent = 'Simpan perubahan';
     cancelEditButton.hidden = false;
+
     clearNotice(formNotice);
     productNameInput.focus();
 }
 
+// POST dan PUT
 productForm.addEventListener('submit', async event => {
     event.preventDefault();
+
     clearNotice(formNotice);
     submitButton.disabled = true;
 
     const isEditing = editingId !== null;
+
     const productData = {
         name: productNameInput.value.trim(),
         price: Number(productPriceInput.value)
     };
-    const url = isEditing ? `${API_URL}/${encodeURIComponent(editingId)}` : API_URL;
+
+    const url = isEditing
+        ? `${API_URL}/${encodeURIComponent(editingId)}`
+        : API_URL;
+
     const method = isEditing ? 'PUT' : 'POST';
 
-    if (!isEditing) productData.id = productIdInput.value.trim();
+    if (!isEditing) {
+        productData.id = productIdInput.value.trim();
+    }
 
     try {
         const savedProduct = await requestApi(url, {
             method,
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json'
+            },
             body: JSON.stringify(productData)
         });
+
         resetForm();
-        showNotice(formNotice, `Produk ${savedProduct.name} berhasil disimpan.`, 'success');
+
+        showNotice(
+            formNotice,
+            `Produk ${savedProduct.name} berhasil disimpan.`,
+            'success'
+        );
+
         await loadProducts();
+
     } catch (error) {
-        showNotice(formNotice, `Gagal menyimpan produk: ${error.message}`, 'error');
+        showNotice(
+            formNotice,
+            `Gagal menyimpan produk: ${error.message}`,
+            'error'
+        );
+
     } finally {
         submitButton.disabled = false;
     }
@@ -176,11 +239,16 @@ productForm.addEventListener('submit', async event => {
 cancelEditButton.addEventListener('click', resetForm);
 refreshButton.addEventListener('click', loadProducts);
 
+// DELETE dan Edit
 tableBody.addEventListener('click', async event => {
     const button = event.target.closest('button[data-action]');
+
     if (!button) return;
 
-    const product = products.find(item => item.id === button.dataset.productId);
+    const product = products.find(
+        item => item.id === button.dataset.productId
+    );
+
     if (!product) return;
 
     if (button.dataset.action === 'edit') {
@@ -188,20 +256,55 @@ tableBody.addEventListener('click', async event => {
         return;
     }
 
-    if (!window.confirm(`Hapus produk "${product.name}"?`)) return;
+    if (!window.confirm(`Hapus produk "${product.name}"?`)) {
+        return;
+    }
 
     button.disabled = true;
     clearNotice(listNotice);
+
     try {
-        await requestApi(`${API_URL}/${encodeURIComponent(product.id)}`, { method: 'DELETE' });
-        if (editingId === product.id) resetForm();
-        products = products.filter(item => item.id !== product.id);
+        await requestApi(
+            `${API_URL}/${encodeURIComponent(product.id)}`,
+            { method: 'DELETE' }
+        );
+
+        if (editingId === product.id) {
+            resetForm();
+        }
+
+        products = products.filter(
+            item => item.id !== product.id
+        );
+
         renderProducts();
-        showNotice(listNotice, `Produk ${product.name} berhasil dihapus.`, 'success');
+
+        showNotice(
+            listNotice,
+            `Produk ${product.name} berhasil dihapus.`,
+            'success'
+        );
+
     } catch (error) {
-        showNotice(listNotice, `Gagal menghapus produk: ${error.message}`, 'error');
+        showNotice(
+            listNotice,
+            `Gagal menghapus produk: ${error.message}`,
+            'error'
+        );
+
         button.disabled = false;
     }
 });
 
-loadProducts();
+// Logout
+document.getElementById('logoutButton').addEventListener('click', () => {
+    localStorage.removeItem('jwtToken');
+    window.location.replace('login.html');
+});
+
+// Proteksi halaman katalog
+if (localStorage.getItem('jwtToken')) {
+    loadProducts();
+} else {
+    window.location.replace('login.html');
+}
